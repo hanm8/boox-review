@@ -3,8 +3,7 @@ mac/.build/
 mac/.swiftpm/
 android/build/
 android/dist/
-dist/*.app/
-dist/*.idsig
+dist/
 *.p12
 *.keystore
 BOOX-pair.json

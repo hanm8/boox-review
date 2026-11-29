@@ -16,7 +16,7 @@ Click the **pencil icon** in the menu bar to see the listening port and review c
 
 ## Install on BOOX and pair
 
-Install [BOOX-Review.apk](dist/BOOX-Review.apk) on a BOOX running Android 8 or newer. With USB debugging enabled and the Mac authorized you can run:
+Build the APK with `./android/build.sh` (see [Development](#development)); it is written to `dist/BOOX-Review.apk`. The APK is not kept in this repository because it bundles the BOOX Pen SDK. Install it on a BOOX running Android 8 or newer. With USB debugging enabled and the Mac authorized you can run:
 
 ```sh
 adb -d install -r dist/BOOX-Review.apk
@@ -52,7 +52,7 @@ Markdown, PNG, JPEG and WebP inputs are supported up to 20 MiB. Previously opene
 | [codex/skills/](codex/skills/) | Skill instructions and composer metadata |
 | [claude/send-to-boox/](claude/send-to-boox/) | Claude Code plugin: `/send-to-boox` skill and the hook that collects returns |
 | [scripts/](scripts/) | macOS build and user installation |
-| [dist/](dist/) | Sideloadable Android APK and locally built Mac application |
+| `dist/` | Build output, not tracked: the sideloadable Android APK and the Mac application |
 
 ## Development
 
@@ -68,4 +68,4 @@ The service keeps its private token, certificate, SQLite database and review fil
 
 ## License
 
-BOOX Review's own code is released under the [MIT License](LICENSE). The APK also contains third-party components under their own terms: the BOOX Pen SDK (ONYX), [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) (Apache-2.0), AndroidX (Apache-2.0) and [CommonMark](android/vendor/LICENSE-commonmark.txt) (BSD-2-Clause). The Mac app uses ZIPFoundation (MIT).
+BOOX Review's own code is released under the [MIT License](LICENSE). A built APK also contains third-party components under their own terms: the BOOX Pen SDK (ONYX), [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) (Apache-2.0), AndroidX (Apache-2.0) and [CommonMark](android/vendor/LICENSE-commonmark.txt) (BSD-2-Clause). The Mac app uses ZIPFoundation (MIT).
