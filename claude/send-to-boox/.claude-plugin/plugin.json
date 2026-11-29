@@ -1,0 +1,5 @@
+{
+  "name": "send-to-boox",
+  "description": "Send a file from this Claude Code session to the paired BOOX Review app and bring the handwritten feedback back to the same session.",
+  "version": "1.0.0"
+}

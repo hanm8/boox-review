@@ -1,16 +1,16 @@
 # BOOX Review
 
-Send a Markdown file or screenshot from a Codex conversation to a BOOX tablet. Mark it with the pen and send it back. The original file and an image of each marked page return to the conversation that sent them.
+Send a Markdown file or screenshot from a Codex or Claude Code conversation to a BOOX tablet. Mark it with the pen and send it back. The original file and an image of each marked page return to the conversation that sent them.
 
 ## Install on the Mac
 
-Use a local checkout on macOS 13 or newer with Xcode Command Line Tools (Swift 5.9+) and a signed-in Codex CLI. From the checkout run:
+Use a local checkout on macOS 13 or newer with Xcode Command Line Tools (Swift 5.9+) and a signed-in Codex CLI, Claude Code, or both. From the checkout run:
 
 ```sh
 ./scripts/install.sh
 ```
 
-The installer builds an ad-hoc signed menu bar app, installs the Codex command and skill, and starts the app at login using a user LaunchAgent. Keep the checkout in place. The command link and LaunchAgent point to the built app in this repository.
+The installer builds an ad-hoc signed menu bar app, installs the Codex command and skill and the Claude Code `/send-to-boox` plugin, and starts the app at login using a user LaunchAgent. Keep the checkout in place. The command link and LaunchAgent point to the built app in this repository.
 
 Click the **pencil icon** in the menu bar to see the listening port and review counts. **Open Review Folder** opens Finder. **Reveal Pairing File…** prepares the private file used to pair a tablet. **Stop and Disable at Login** stops the listener and turns off automatic startup. To enable it again, run `~/.local/bin/boox-bridge start`.
 
@@ -28,15 +28,17 @@ Existing users upgrading from the Python MVP keep their tablet installation, ori
 
 ## Review a file
 
-1. Use `$send-to-boox` or `/prompts:send-to-boox README.md` in Codex. The Mac stores the selected file and originating conversation ID.
+1. Use `$send-to-boox` or `/prompts:send-to-boox README.md` in Codex, or `/send-to-boox README.md` in Claude Code. The Mac stores the selected file and originating conversation ID.
 2. Tap **Refresh** in the BOOX inbox and open the file. Write directly on the page with the pen. **Undo** removes the last stroke on the current page. To turn pages, swipe a finger inward from the right edge for the next page or from the left edge for the previous one, or tap **‹** and **›**. On the first page, a left-edge swipe returns to the inbox.
-3. Tap **Send to Codex**. The Mac checks the returned original, saves the markup and queues a message in the originating thread. A queue receipt confirms submission. The thread may process it later.
+3. Tap **Send back**. The Mac checks the returned original and saves the markup. For Codex it queues a message in the originating thread; a queue receipt confirms submission and the thread may process it later. For Claude Code the return waits on the Mac until that session's next prompt or resume.
 
 On BOOX tablets the firmware draws the ink while you write. Review requests pencil input through the official Pen SDK, checks that the e-ink panel entered handwriting mode and keeps drawing inside the page bounds. The SDK reaches BOOX's hidden framework classes by reflection, which Android 11 and newer refuse, so Review lifts that check at startup with [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass). No adb setting is needed. Google Play rejects apps that use this library, so the APK is for sideloading. When firmware still declines handwriting mode, Android 10 and newer use a slower front-buffer preview. Completed strokes are saved on a background thread. [BOOX Pen SDK guide](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Onyx-Pen-SDK.md) · [Android low-latency drawing](https://developer.android.com/reference/androidx/graphics/lowlatency/LowLatencyCanvasView)
 
 BOOX and Android gesture navigation claim side-edge swipes as Back. While a file is open, Review treats that Back as a page turn in the direction of the swipe. The Back button and other Back gestures still return to the inbox.
 
 Earlier versions could send a page to BOOX Gallery for editing. That button is gone now that direct writing is fast. Drafts that contain Gallery pages still open and send.
+
+In Claude Code, `/send-to-boox` records the session ID with the review. A hook in the same plugin runs `boox-bridge claude-hook` when a session starts or resumes and on each prompt. It adds any return addressed to that session to the conversation once, with the folder of returned files. Nothing runs unattended, and a forked session has a new ID and does not receive the original session's returns. Start a new Claude Code session after installing so the plugin loads.
 
 Markdown, PNG, JPEG and WebP inputs are supported up to 20 MiB. Previously opened pages work offline. The Android outbox retries delivery when the Mac becomes reachable. BOOX app freezing can suspend background retries.
 
@@ -48,6 +50,7 @@ Markdown, PNG, JPEG and WebP inputs are supported up to 20 MiB. Previously opene
 | [android/](android/) | Native Android reader, pen layer, outbox, manifest and build script |
 | [codex/prompts/](codex/prompts/) | Slash command |
 | [codex/skills/](codex/skills/) | Skill instructions and composer metadata |
+| [claude/send-to-boox/](claude/send-to-boox/) | Claude Code plugin: `/send-to-boox` skill and the hook that collects returns |
 | [scripts/](scripts/) | macOS build and user installation |
 | [dist/](dist/) | Sideloadable Android APK and locally built Mac application |
 

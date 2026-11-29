@@ -56,6 +56,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 umask(0o077)
+let sendUsage="Usage: boox-bridge send FILE [--thread UUID] [--agent codex|claude]"
 let args=Array(CommandLine.arguments.dropFirst())
 do {
     switch args.first ?? "start" {
@@ -72,9 +73,23 @@ do {
         guard args.count==1 || (args.count==3 && args[1]=="--host") else { throw Failure("Usage: boox-bridge pair [--host address]") }
         print(try Host().pair(host:args.count==3 ? args[2]:nil).path)
     case "send":
-        guard args.count==2 || (args.count==4 && args[2]=="--thread") else { throw Failure("Usage: boox-bridge send FILE [--thread UUID]") }
-        try Store().send(file:URL(fileURLWithPath:args[1]),thread:args.count==4 ? args[3] : env["CODEX_THREAD_ID"] ?? "")
-    default: throw Failure("Use start, stop, status, pair or send.")
+        var options=[String:String]()
+        let rest=Array(args.dropFirst(2))
+        guard args.count>=2, rest.count%2==0 else { throw Failure(sendUsage) }
+        for i in stride(from:0,to:rest.count,by:2) {
+            guard ["--thread","--agent"].contains(rest[i]) else { throw Failure(sendUsage) }
+            options[rest[i]]=rest[i+1]
+        }
+        try Store().send(file:URL(fileURLWithPath:args[1]),thread:options["--thread"] ?? env["CODEX_THREAD_ID"] ?? "",agent:options["--agent"] ?? "codex")
+    case "claude-hook":
+        // Claude Code runs this on session start and on each prompt. Whatever it prints joins the conversation.
+        // It must never block a prompt, so every failure is silent.
+        let input=FileHandle.standardInput.readDataToEndOfFile()
+        if let hook=try? JSONSerialization.jsonObject(with:input) as? [String:Any], let session=hook["session_id"] as? String,
+           let returns=try? Store().claim(thread:session) {
+            for text in returns { print(text) }
+        }
+    default: throw Failure("Use start, stop, status, pair, send or claude-hook.")
     }
 } catch {
     FileHandle.standardError.write(Data("BOOX Review: \(error)\n".utf8));exit(1)

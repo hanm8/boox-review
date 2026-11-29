@@ -21,15 +21,21 @@ func directory(_ url: URL) throws {
 final class Store {
     private var db: OpaquePointer?
     private let state: URL
-    private let routeToThread: (String,String) -> String
+    let routeToThread: (String,String) -> String
     init(root: URL = reviewHome, routeToThread: @escaping (String,String) -> String = Store.deliver) throws {
         self.state = root
         self.routeToThread = routeToThread
         try directory(state)
         guard sqlite3_open(state.appendingPathComponent("reviews.sqlite").path, &db) == SQLITE_OK else { throw Failure("Cannot open the review database") }
         sqlite3_busy_timeout(db, 10000)
+        // The service, `send` and the Claude hook open this file from separate processes. WAL keeps readers off writers.
+        try query("PRAGMA journal_mode=WAL")
         try query("CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, name TEXT, thread TEXT, digest TEXT)")
         try query("CREATE TABLE IF NOT EXISTS replies (id TEXT, revision TEXT, status TEXT, PRIMARY KEY(id,revision))")
+        // Reviews sent before Claude Code support have no agent column and belong to Codex.
+        if try query("SELECT name FROM pragma_table_info('reviews') WHERE name='agent'").isEmpty {
+            try query("ALTER TABLE reviews ADD COLUMN agent TEXT NOT NULL DEFAULT 'codex'")
+        }
     }
     deinit { sqlite3_close(db) }
     @discardableResult func query(_ sql: String, _ args: [String] = []) throws -> [[String]] {
@@ -49,7 +55,8 @@ final class Store {
             }
         }
     }
-    func send(file: URL, thread: String) throws {
+    func send(file: URL, thread: String, agent: String = "codex") throws {
+        guard ["codex","claude"].contains(agent) else { throw Failure("Use --agent codex or --agent claude.") }
         guard let uuid = UUID(uuidString: thread) else { throw Failure("Use --thread with the originating conversation UUID or set CODEX_THREAD_ID.") }
         guard ["png","jpg","jpeg","webp","md","markdown"].contains(file.pathExtension.lowercased()) else { throw Failure("Choose a screenshot or Markdown file.") }
         let content = try Data(contentsOf: file, options: .mappedIfSafe)
@@ -58,11 +65,27 @@ final class Store {
         let folder = state.appendingPathComponent(id)
         try directory(folder)
         try content.write(to:folder.appendingPathComponent("original"),options:.atomic)
-        try query("INSERT INTO reviews VALUES(?,?,?,?)",[id,file.lastPathComponent,uuid.uuidString.lowercased(),sha(content)])
+        try query("INSERT INTO reviews(id,name,thread,digest,agent) VALUES(?,?,?,?,?)",[id,file.lastPathComponent,uuid.uuidString.lowercased(),sha(content),agent])
         print("Queued \(file.lastPathComponent) for BOOX review (\(id)).")
     }
+    /// A saved return. Codex still has to be told, which can take tens of seconds and must not hold up the store.
+    enum Saved {
+        case done(String)
+        case notify(id: String, revision: String, thread: String, message: String)
+    }
     func accept(id: String, body: Data) throws -> String {
-        guard let review = try query("SELECT name,thread,digest FROM reviews WHERE id=?",[id]).first else { throw Failure("Unknown review") }
+        switch try save(id:id,body:body) {
+        case .done(let status): return status
+        case .notify(let id,let revision,let thread,let message):
+            return try record(id:id,revision:revision,status:routeToThread(thread,message))
+        }
+    }
+    @discardableResult func record(id: String, revision: String, status: String) throws -> String {
+        try query("UPDATE replies SET status=? WHERE id=? AND revision=?",[status,id,revision])
+        return status
+    }
+    func save(id: String, body: Data) throws -> Saved {
+        guard let review = try query("SELECT name,thread,digest,agent FROM reviews WHERE id=?",[id]).first else { throw Failure("Unknown review") }
         let zip = try Archive(data:body,accessMode:.read)
         var files = [String:Data]()
         var remaining = limit
@@ -89,17 +112,28 @@ final class Store {
               pages.allSatisfy({ files[$0]!.starts(with:[137,80,78,71,13,10,26,10]) }) else { throw Failure("Incomplete marked pages") }
         let version = sha(ink)
         if let status = try query("SELECT status FROM replies WHERE id=? AND revision=?",[id,version]).first?.first,
-           ["queued","notifying"].contains(status) { return status }
+           ["queued","notifying","delivered"].contains(status) { return .done(status == "delivered" ? "queued" : status) }
         let folder = state.appendingPathComponent(id).appendingPathComponent(version)
         let source = folder.appendingPathComponent("source")
         try directory(source)
         try original.write(to:source.appendingPathComponent(review[0]),options:.atomic)
         for name in pages.union(["ink.json"]) { try files[name]!.write(to:folder.appendingPathComponent(name),options:.atomic) }
-        try query("INSERT OR REPLACE INTO replies VALUES(?,?,?)",[id,version,"notifying"])
-        let message = "The BOOX reader returned handwritten review feedback on \(review[0]). Open the annotated page PNGs in \(folder.path) and compare them with the unchanged original in its source folder. Read the marks in page order. Summarize the feedback and carry out changes the user clearly requested."
-        let status = routeToThread(review[1], message)
-        try query("UPDATE replies SET status=? WHERE id=? AND revision=?",[status,id,version])
-        return status
+        // Codex accepts a queued message for a thread. A Claude Code session collects its own returns through a hook; see claim().
+        let claude = review[3] == "claude"
+        try query("INSERT OR REPLACE INTO replies VALUES(?,?,?)",[id,version,claude ? "queued" : "notifying"])
+        return claude ? .done("queued") : .notify(id:id,revision:version,thread:review[1],message:message(name:review[0],folder:folder))
+    }
+    private func message(name: String, folder: URL) -> String {
+        "The BOOX reader returned handwritten review feedback on \(name). Open the annotated page PNGs in \(folder.path) and compare them with the unchanged original in its source folder. Read the marks in page order. Summarize the feedback and carry out changes the user clearly requested."
+    }
+    /// Returns for a Claude Code session that it has not seen yet. Each one is handed out once.
+    func claim(thread: String) throws -> [String] {
+        guard let uuid = UUID(uuidString: thread) else { return [] }
+        let rows = try query("SELECT r.id,r.name,p.revision FROM reviews r JOIN replies p ON p.id=r.id WHERE r.thread=? AND r.agent='claude' AND p.status='queued'",[uuid.uuidString.lowercased()])
+        return try rows.map { row in
+            try query("UPDATE replies SET status='delivered' WHERE id=? AND revision=?",[row[0],row[2]])
+            return message(name:row[1],folder:state.appendingPathComponent(row[0]).appendingPathComponent(row[2]))
+        }
     }
     static func deliver(thread: String, message: String) -> String {
         let p = Process()

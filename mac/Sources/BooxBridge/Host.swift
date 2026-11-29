@@ -84,8 +84,10 @@ func startService() throws {
     try fm.createDirectory(at:agents,withIntermediateDirectories:true)
     let plist = agents.appendingPathComponent("\(serviceLabel).plist")
     let paths = (env["PATH"] ?? "").split(separator:":").map(String.init)+["/opt/homebrew/bin","/usr/local/bin"]
-    guard let codex = paths.map({URL(fileURLWithPath:$0).appendingPathComponent("codex").path}).first(where:fm.isExecutableFile(atPath:)) else { throw Failure("Codex CLI is required on this Mac") }
-    let spec: [String:Any] = ["Label":serviceLabel,"ProgramArguments":[exe.path,"serve"],"RunAtLoad":true,"KeepAlive":true,"LimitLoadToSessionType":"Aqua","EnvironmentVariables":["BOOX_CODEX":codex,"PATH":paths.joined(separator:":")],"WorkingDirectory":exe.deletingLastPathComponent().path,"StandardErrorPath":reviewHome.appendingPathComponent("service.log").path]
+    // Codex is optional: returns for Claude Code sessions are collected by its hook instead.
+    var environment = ["PATH":paths.joined(separator:":")]
+    environment["BOOX_CODEX"] = paths.map({URL(fileURLWithPath:$0).appendingPathComponent("codex").path}).first(where:fm.isExecutableFile(atPath:))
+    let spec: [String:Any] = ["Label":serviceLabel,"ProgramArguments":[exe.path,"serve"],"RunAtLoad":true,"KeepAlive":true,"LimitLoadToSessionType":"Aqua","EnvironmentVariables":environment,"WorkingDirectory":exe.deletingLastPathComponent().path,"StandardErrorPath":reviewHome.appendingPathComponent("service.log").path]
     try directory(reviewHome)
     try PropertyListSerialization.data(fromPropertyList:spec,format:.xml,options:0).write(to:plist,options:.atomic)
     _ = try run("/bin/launchctl",["enable",serviceTarget])

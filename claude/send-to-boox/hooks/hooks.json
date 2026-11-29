@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "timeout": 10, "command": "[ -x \"$HOME/.local/bin/boox-bridge\" ] && \"$HOME/.local/bin/boox-bridge\" claude-hook || true" } ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "timeout": 10, "command": "[ -x \"$HOME/.local/bin/boox-bridge\" ] && \"$HOME/.local/bin/boox-bridge\" claude-hook || true" } ] }
+    ]
+  }
+}

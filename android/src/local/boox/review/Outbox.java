@@ -30,7 +30,7 @@ public final class Outbox extends JobService {
         if(!packet.exists())return status(ctx,key);
         if(!filename.endsWith("-"+mac.pin+".zip"))return "Pair the originating Mac to send.";
         String result=new JSONObject(new String(mac.request("/reviews/"+key+"/reply",packet,8192),StandardCharsets.UTF_8)).getString("status");
-        String label=result.equals("queued")?"Queued in the original Codex conversation.":
+        String label=result.equals("queued")?"Queued for the original conversation.":
             result.equals("saved")?"Saved on Mac. Thread delivery will retry.":"Saved on Mac. Check the original conversation.";
         ctx.getSharedPreferences("receipts",MODE_PRIVATE).edit().putString(key,label).commit();
         if(result.equals("queued") || result.equals("notifying"))packet.delete();

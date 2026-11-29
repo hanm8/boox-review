@@ -95,7 +95,7 @@ public final class ReviewActivity extends Activity{
         work(()->{
             JSONArray fresh=new JSONArray(str(connection.request("/reviews",null,4*MIB)));
             runOnUiThread(()->{if(owner!=generation)return;items=fresh;save("items",fresh.toString());inbox();
-                if(items.length()==0)status.setText("Inbox empty. Send a file from Codex.");});
+                if(items.length()==0)status.setText("Inbox empty. Send a file from Codex or Claude Code.");});
         });
     }
     void open(JSONObject item,int page){
@@ -131,7 +131,7 @@ public final class ReviewActivity extends Activity{
         back=button(tools,"‹",()->turn(-1));back.setContentDescription("Previous page");
         counter=label("",15);tools.addView(counter);forward=button(tools,"›",()->turn(1));forward.setContentDescription("Next page");
         undo=button(tools,"Undo",()->paper.undo());
-        send=button(tools,"Send to Codex",this::submit);
+        send=button(tools,"Send back",this::submit);
         File draft = new File(folder, "ink.json");
         String id = current.getString("id");
         view.turner = delta -> { if (!busy && paper == view) turn(delta); };

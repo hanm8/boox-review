@@ -6,6 +6,7 @@ final class Server {
     let listener: NWListener
     let io = DispatchQueue(label:"boox.network")
     private let work = DispatchQueue(label:"boox.store")
+    private let notify = DispatchQueue(label:"boox.notify")
     private let store: Store
     private let expected: SHA256.Digest
     private var active = 0
@@ -60,7 +61,18 @@ final class Server {
                     return complete(200,try Data(contentsOf:reviewHome.appendingPathComponent(parts[2]+"/original"),options:.mappedIfSafe),"application/octet-stream")
                 }
                 if method=="POST",parts[3]=="reply" {
-                    return reply(200,["status":try store.accept(id:parts[2],body:body)])
+                    switch try store.save(id:parts[2],body:body) {
+                    case .done(let status): return reply(200,["status":status])
+                    case .notify(let id,let revision,let thread,let message):
+                        // Telling Codex can take up to 40 seconds. Run it off the store queue so the inbox stays responsive.
+                        return notify.async { [self] in
+                            let status = store.routeToThread(thread,message)
+                            work.async { [self] in
+                                _ = try? store.record(id:id,revision:revision,status:status)
+                                reply(200,["status":status])
+                            }
+                        }
+                    }
                 }
                 reply(404,["error":"Unknown route"])
             } catch { reply(400,["error":"Review could not be processed"]) }
@@ -91,9 +103,9 @@ private final class Request {
     func send(_ status:Int,_ data:Data,_ type:String="application/json") {
         guard !done else { return }
         let phrase = [200:"OK",400:"Bad Request",401:"Unauthorized",404:"Not Found",413:"Content Too Large",503:"Busy"][status] ?? "Error"
-        var response = Data("HTTP/1.1 \(status) \(phrase)\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8)
-        response.append(data)
-        connection.send(content:response,completion:.contentProcessed{ [self] _ in close() })
+        // Send the body as its own write so a 20 MiB original is not copied into a second buffer.
+        connection.send(content:Data("HTTP/1.1 \(status) \(phrase)\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8),completion:.idempotent)
+        connection.send(content:data,completion:.contentProcessed{ [self] _ in close() })
     }
     func reject(_ status:Int) { send(status,Data("{\"error\":\"Request rejected\"}".utf8)) }
     func receive() {
@@ -124,6 +136,7 @@ private final class Request {
                             upload=true
                         } else if size != 0 { return reject(400) }
                         length=size
+                        body.reserveCapacity(size)
                         body.append(header[split.upperBound...]);header=Data()
                     } else if header.count>16384 { return reject(400) }
                 } else { body.append(chunk) }
