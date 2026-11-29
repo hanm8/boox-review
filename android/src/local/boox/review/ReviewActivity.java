@@ -24,7 +24,7 @@ public final class ReviewActivity extends Activity{
     private JSONObject current;
     private File folder;
     private boolean busy;
-    private int generation;
+    private int generation, editNumber;
     private static final int DARK=0xff161614;
     private static final int MIB=1024*1024;
     private static byte[] bytes(String s){return s.getBytes(StandardCharsets.UTF_8);}
@@ -108,7 +108,7 @@ public final class ReviewActivity extends Activity{
             else data=connection.request("/reviews/"+id+"/original",null,20*MIB);
             if(!Mac.sha(data).equals(item.getString("sha256")))throw new IOException("Original does not match the Mac copy.");
             if(!src.isFile())Mac.write(src,data);
-            File draft=new File(dir,"ink.json");String ink=draft.isFile()?str(Mac.read(new FileInputStream(draft),24*MIB)):"[]";
+            File draft=new File(dir,"ink.json");String ink=Drafts.load(draft);
             runOnUiThread(()->{if(owner!=generation)return;try{reader(data,ink,page);}catch(Exception e){busy=false;status.setText("Could not open file. "+e.getMessage());}});
         });
     }
@@ -124,28 +124,39 @@ public final class ReviewActivity extends Activity{
             if(bmp==null)throw new IOException("Unable to decode image.");view.image(bmp);
         }
         view.restore(ink);view.page=Math.min(page,view.count-1);paper=view;
-        root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(view.layeredView(),new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER);root.addView(tools);
         back=button(tools,"‹",()->turn(-1));back.setContentDescription("Previous page");
         counter=label("",15);tools.addView(counter);forward=button(tools,"›",()->turn(1));forward.setContentDescription("Next page");
         undo=button(tools,"Undo",()->paper.undo());send=button(tools,"Send to Codex",this::submit);
-        view.changed=()->{try{Mac.write(new File(folder,"ink.json"),bytes(view.strokes()));getSharedPreferences("receipts",MODE_PRIVATE).edit().remove(current.optString("id")).apply();status.setText("Draft saved on this tablet.");}
-            catch(Exception e){status.setText("Could not save draft. "+e.getMessage());}controls();};
+        File draft = new File(folder, "ink.json");
+        String id = current.getString("id");
+        view.changed = () -> {
+            int edit = ++editNumber;
+            getSharedPreferences("receipts", MODE_PRIVATE).edit().remove(id).apply();
+            Drafts.save(draft, view.snapshot(), error -> runOnUiThread(() -> {
+                if (paper != view || edit != editNumber || busy) return;
+                String message = error == null ? "Draft saved on this tablet." : "Could not save draft. " + error.getMessage();
+                if (!message.contentEquals(status.getText())) status.setText(message);
+            }));
+            undo.setEnabled(view.canUndo());
+            send.setEnabled(view.hasInk());
+        };
         busy=false;status.setText(getSharedPreferences("receipts",MODE_PRIVATE).getString(current.optString("id"),ink.equals("[]")?"Write or draw on the page.":"Saved marks restored."));controls();
     }
     void controls(){
         if(paper==null || send==null)return;
         counter.setText((paper.page+1)+" / "+paper.count);back.setEnabled(!busy && paper.page>0);
         forward.setEnabled(!busy && paper.page+1<paper.count);undo.setEnabled(!busy && paper.canUndo());
-        send.setEnabled(!busy && !paper.marked().isEmpty());
+        send.setEnabled(!busy && paper.hasInk());
     }
-    void turn(int delta){paper.page+=delta;paper.invalidate();controls();}
+    void turn(int delta){paper.setEditable(false);paper.page+=delta;paper.setEditable(true);paper.invalidate();controls();}
     static void entry(ZipOutputStream z,String name,byte[] data)throws IOException{
         z.putNextEntry(new ZipEntry(name));z.write(data);z.closeEntry();
     }
     void submit(){
         if(busy || paper==null)return;busy=true;controls();status.setText("Returning original and marked pages…");
-        Paper sheet=paper;sheet.setOnTouchListener((v,e)->true);File dir=folder;
+        Paper sheet=paper;editNumber++;sheet.setEditable(false);File dir=folder;
         String key=current.optString("id");int owner=generation;
         Mac connection=mac;
         work(()->{
@@ -168,7 +179,7 @@ public final class ReviewActivity extends Activity{
                 catch(Exception offline){result="Waiting for Mac. Saved for background retry.";}
                 final String label=result;
                 runOnUiThread(()->{if(owner!=generation)return;busy=false;status.setText(label);controls();});
-            }finally{bundle.delete();runOnUiThread(()->sheet.setOnTouchListener(null));}
+            }finally{bundle.delete();runOnUiThread(()->sheet.setEditable(true));}
         });
     }
     @Override public void onBackPressed(){if(busy && paper!=null)return;if(current!=null)inbox();else super.onBackPressed();}

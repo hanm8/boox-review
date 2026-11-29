@@ -32,6 +32,8 @@ Existing users upgrading from the Python MVP keep their tablet installation, ori
 2. Tap **Refresh** in the BOOX inbox, open the file and write on the page. **Undo** removes the last stroke on the current page.
 3. Tap **Send to Codex**. The Mac checks the returned original, saves the markup and queues a message in the originating thread. A queue receipt confirms submission. The thread may process it later.
 
+On BOOX tablets the reader requests pencil input through the official Pen SDK. It checks that the e-ink panel entered handwriting mode and keeps drawing inside the page bounds. When firmware declines that mode, Android 10 and newer use a front-buffer preview. Completed strokes are saved on a background thread. [BOOX Pen SDK guide](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Onyx-Pen-SDK.md) · [Android low-latency drawing](https://developer.android.com/reference/androidx/graphics/lowlatency/LowLatencyCanvasView)
+
 Markdown, PNG, JPEG and WebP inputs are supported up to 20 MiB. Previously opened pages work offline. The Android outbox retries delivery when the Mac becomes reachable. BOOX app freezing can suspend background retries.
 
 ## Repository
@@ -53,6 +55,6 @@ swift test --package-path mac
 ./android/build.sh
 ```
 
-The Android script uses JDK 21 and the Android SDK. Set `ANDROID_HOME`, `ANDROID_BUILD_TOOLS` (directory), and `ANDROID_PLATFORM` (android.jar path) for an alternate installation. It builds a locally signed test APK at `dist/BOOX-Review.apk`. Reuse your private signing key to update an installed build. The CommonMark parser and its license are in [android/vendor/](android/vendor/).
+The Android script uses JDK 21, the Gradle wrapper, Android SDK Platform 37 and Build Tools 36.0.0. Set `ANDROID_HOME` to your Android SDK directory. Set `ANDROID_BUILD_TOOLS` to select a different installed APK signer. Gradle downloads the BOOX Pen SDK from BOOX’s Maven repository on the first build. It builds a locally signed test APK at `dist/BOOX-Review.apk`. Reuse your private signing key to update an installed build. The CommonMark parser and its license are in [android/vendor/](android/vendor/).
 
 The service keeps its private token, certificate, SQLite database and review files under `~/Library/Application Support/BOOX Review`. The only files installed into Codex are the command and skill. No pairing credentials, Android signing keys or user reviews belong in Git.

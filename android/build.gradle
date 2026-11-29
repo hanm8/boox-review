@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' version '9.2.1' }
+
+android {
+    namespace 'local.boox.review'
+    compileSdk { version = release(37) }
+    defaultConfig {
+        applicationId 'local.boox.review'
+        minSdk 26
+        targetSdk 35
+        versionCode 2
+        versionName '1.1'
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+    }
+    packaging {
+        jniLibs.pickFirsts += ['**/libc++_shared.so']
+        resources.excludes += ['META-INF/DEPENDENCIES', 'META-INF/INDEX.LIST']
+    }
+}
+
+dependencies {
+    implementation 'androidx.graphics:graphics-core:1.0.4'
+    implementation files('vendor/commonmark-0.21.0.jar')
+    implementation('com.onyx.android.sdk:onyxsdk-pen:1.5.4.4') {
+        exclude group: 'com.android.support'
+    }
+}

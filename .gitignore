@@ -8,3 +8,5 @@ dist/*.idsig
 *.p12
 *.keystore
 BOOX-pair.json
+android/.gradle/
+android/local.properties

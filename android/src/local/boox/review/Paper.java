@@ -24,6 +24,57 @@ final class Paper extends View {
     private int penId=-1;
     private Stroke active;
     Runnable changed;
+    private final PenPreview preview = new PenPreview(this);
+    private final Rect pageBounds = new Rect();
+    private Bitmap cached;
+    private Canvas cachedCanvas;
+    private int cachedPage = -1;
+    private boolean editable = true;
+    private FrontInk front;
+
+    View layeredView() {
+        if (android.os.Build.VERSION.SDK_INT < 29 || !isHardwareAcceleratedContext()) return this;
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(getContext());
+        front = new FrontInk(getContext());
+        frame.addView(this);
+        frame.addView(front.view);
+        return frame;
+    }
+    private boolean isHardwareAcceleratedContext() {
+        return getContext() instanceof android.app.Activity
+                && ((android.app.Activity)getContext()).getWindow().getDecorView().isHardwareAccelerated();
+    }
+
+    void setEditable(boolean value) {
+        editable = value;
+        cancelTouch();
+        updatePen();
+    }
+    private void updatePen() {
+        preview.update(editable && isAttachedToWindow() && hasWindowFocus()
+                && !pageBounds.isEmpty(), pageBounds, 4 * scale);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) cancelTouch();
+        updatePen();
+    }
+    @Override protected void onDetachedFromWindow() {
+        preview.close();
+        cancelTouch();
+        super.onDetachedFromWindow();
+    }
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        scale = Math.min(w / (float) W, h / (float) H);
+        left = (w - W * scale) / 2;
+        top = (h - H * scale) / 2;
+        pageBounds.set(Math.round(left), Math.round(top), Math.round(left+W*scale), Math.round(top+H*scale));
+        cached = null;
+        cachedCanvas = null;
+        cachedPage = -1;
+        post(this::updatePen);
+    }
 
     Paper(Context ctx){super(ctx);setBackgroundColor(0xffecece9);setContentDescription("Review page. Write or draw directly on the page.");}
     private static void newline(SpannableStringBuilder out,int n){
@@ -97,6 +148,13 @@ final class Paper extends View {
         final ArrayList<PointF> points=new ArrayList<>();
         Stroke(int p){page=p;}
         void point(float x,float y){
+            // The draft format stores tenths of a page pixel. Commit the same geometry we restore.
+            x = Math.round(x * 10) / 10f;
+            y = Math.round(y * 10) / 10f;
+            if (!points.isEmpty()) {
+                PointF last = points.get(points.size()-1);
+                if (last.x == x && last.y == y) return;
+            }
             if(points.isEmpty())path.moveTo(x,y);else path.lineTo(x,y);
             points.add(new PointF(x,y));
         }
@@ -111,7 +169,10 @@ final class Paper extends View {
         }
         invalidate();
     }
-    String strokes()throws JSONException{
+    ArrayList<Stroke> snapshot() { return new ArrayList<>(ink); }
+    boolean hasInk() { return !ink.isEmpty(); }
+    String strokes() throws JSONException { return encode(ink); }
+    static String encode(ArrayList<Stroke> ink)throws JSONException{
         JSONArray all=new JSONArray();
         for(Stroke s:ink){
             JSONArray pts=new JSONArray();
@@ -124,8 +185,8 @@ final class Paper extends View {
         java.util.Set<Integer> pages=new java.util.TreeSet<>();for(Stroke s:ink)pages.add(s.page);return pages;
     }
     boolean canUndo(){for(Stroke s:ink)if(s.page==page)return true;return false;}
-    void undo(){for(int i=ink.size()-1;i>=0;i--)if(ink.get(i).page==page){ink.remove(i);changed.run();invalidate();return;}}
-    private void drawStroke(Canvas c,Stroke s){
+    void undo(){for(int i=ink.size()-1;i>=0;i--)if(ink.get(i).page==page){ink.remove(i);cachedPage=-1;changed.run();invalidate();return;}}
+    private static void drawStroke(Canvas c,Stroke s,Paint paint){
         if(s==null || s.points.isEmpty())return;
         paint.setColor(0xff191919);paint.setStrokeWidth(4);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
         if(s.points.size()==1){paint.setStyle(Paint.Style.FILL);PointF p=s.points.get(0);c.drawCircle(p.x,p.y,2,paint);}
@@ -142,29 +203,86 @@ final class Paper extends View {
             c.clipRect(0,0,W-2*M,CONTENT);float y=-p*(float)CONTENT;
             c.drawBitmap(picture,null,new RectF(0,y,W-2*M,y+picture.getHeight()*imageScale),null);
         }
-        c.restore();for(Stroke s:ink)if(s.page==p)drawStroke(c,s);
-        if(active!=null && active.page==p)drawStroke(c,active);c.restore();
+        Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        c.restore();for(Stroke s:ink)if(s.page==p)drawStroke(c,s,strokePaint);
+        c.restore();
     }
-    @Override protected void onDraw(Canvas c){
-        super.onDraw(c);scale=Math.min(getWidth()/(float)W,getHeight()/(float)H);
-        left=(getWidth()-W*scale)/2;top=(getHeight()-H*scale)/2;
-        c.save();c.translate(left,top);c.scale(scale,scale);drawPage(c,page);c.restore();
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (pageBounds.isEmpty()) return;
+        if (cached == null) {
+            cached = Bitmap.createBitmap(pageBounds.width(), pageBounds.height(), Bitmap.Config.ARGB_8888);
+            cachedCanvas = new Canvas(cached);
+            cachedCanvas.scale(pageBounds.width() / (float) W, pageBounds.height() / (float) H);
+        }
+        if (cachedPage != page) {
+            drawPage(cachedCanvas, page);
+            cachedPage = page;
+        }
+        canvas.drawBitmap(cached, null, pageBounds, null);
+        if (active != null && front == null) {
+            canvas.save();
+            canvas.translate(left, top);
+            canvas.scale(scale, scale);
+            drawStroke(canvas, active, paint);
+            canvas.restore();
+        }
     }
-    private void point(float x,float y){active.point(Math.max(0,Math.min(W,(x-left)/scale)),Math.max(0,Math.min(H,(y-top)/scale)));}
-    @Override public boolean onTouchEvent(MotionEvent e){
-        int a=e.getActionMasked(),i=e.getActionIndex();
-        if(a==MotionEvent.ACTION_DOWN || a==MotionEvent.ACTION_POINTER_DOWN){
-            if(penId!=-1 && e.getToolType(i)!=MotionEvent.TOOL_TYPE_STYLUS)return true;
-            float x=e.getX(i),y=e.getY(i);
-            if(x<left || y<top || x>left+W*scale || y>top+H*scale)return true;
-            penId=e.getPointerId(i);active=new Stroke(page);point(x,y);
-        }else if(a==MotionEvent.ACTION_MOVE && active!=null){
-            int k=e.findPointerIndex(penId);if(k<0)return true;
-            for(int h=0;h<e.getHistorySize();h++)point(e.getHistoricalX(k,h),e.getHistoricalY(k,h));
-            point(e.getX(k),e.getY(k));
-        }else if((a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_POINTER_UP) && active!=null && e.getPointerId(i)==penId){
-            point(e.getX(i),e.getY(i));ink.add(active);active=null;penId=-1;changed.run();
-        }else if(a==MotionEvent.ACTION_CANCEL){active=null;penId=-1;}
-        invalidate();return true;
+    void commit(Stroke stroke) {
+        if (stroke.points.isEmpty()) return;
+        ink.add(stroke);
+        if (cachedPage == stroke.page) drawStroke(cachedCanvas, stroke, paint);
+        invalidate();
+        changed.run();
+    }
+    void cancelTouch() {
+        if (active != null) {
+            if (front != null) front.finish();
+            invalidate();
+        }
+        active = null;
+        penId = -1;
+    }
+    void addViewPoint(Stroke stroke, float x, float y) {
+        stroke.point(Math.max(0, Math.min(W, (x-left)/scale)), Math.max(0, Math.min(H, (y-top)/scale)));
+    }
+    private void move(float x, float y) {
+        addViewPoint(active, x, y);
+        if (front != null) front.append(Math.max(left, Math.min(left+W*scale, x)),
+                Math.max(top, Math.min(top+H*scale, y)));
+    }
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (!editable || preview.writing()) return true;
+        int a=e.getActionMasked(), i=e.getActionIndex();
+        boolean stylus = e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS;
+        // TouchHelper suppresses reposted pen events. Keep handling ordinary MotionEvents when
+        // the firmware delivers them without a raw stroke, including injected and finger input.
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {
+            if (penId != -1 && !stylus) return true;
+            float x=e.getX(i), y=e.getY(i);
+            if (!pageBounds.contains((int)x, (int)y)) return true;
+            requestUnbufferedDispatch(e);
+            penId=e.getPointerId(i);
+            active=new Stroke(page);
+            addViewPoint(active,x,y);
+            if (front != null) front.begin(x, y, scale * 4);
+        } else if (a == MotionEvent.ACTION_MOVE && active != null) {
+            int k=e.findPointerIndex(penId);
+            if(k<0)return true;
+            for (int h=0; h<e.getHistorySize(); h++) move(e.getHistoricalX(k,h), e.getHistoricalY(k,h));
+            move(e.getX(k), e.getY(k));
+        } else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP)
+                && active != null && e.getPointerId(i)==penId) {
+            addViewPoint(active,e.getX(i),e.getY(i));
+            Stroke finished = active;
+            active=null;
+            penId=-1;
+            commit(finished);
+            if (front != null) front.finish();
+            return true;
+        } else if (a == MotionEvent.ACTION_CANCEL) cancelTouch();
+        if (front != null && active != null) front.render();
+        else postInvalidateOnAnimation();
+        return true;
     }
 }
