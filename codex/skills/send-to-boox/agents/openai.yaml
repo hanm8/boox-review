@@ -1,0 +1,4 @@
+interface:
+  display_name: "Send to BOOX"
+  short_description: "Send the current page or file to your BOOX"
+  default_prompt: "Use $send-to-boox to send the current item to my BOOX."

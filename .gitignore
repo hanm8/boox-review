@@ -1,0 +1,10 @@
+.DS_Store
+mac/.build/
+mac/.swiftpm/
+android/build/
+android/dist/
+dist/*.app/
+dist/*.idsig
+*.p12
+*.keystore
+BOOX-pair.json

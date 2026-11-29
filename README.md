@@ -1,0 +1,58 @@
+# BOOX Review
+
+Send a Markdown file or screenshot from a Codex conversation to a BOOX tablet. Mark it with the pen and send it back. The original file and an image of each marked page return to the conversation that sent them.
+
+## Install on the Mac
+
+Use a local checkout on macOS 13 or newer with Xcode Command Line Tools (Swift 5.9+) and a signed-in Codex CLI. From the checkout run:
+
+```sh
+./scripts/install.sh
+```
+
+The installer builds an ad-hoc signed menu bar app, installs the Codex command and skill, and starts the app at login using a user LaunchAgent. Keep the checkout in place. The command link and LaunchAgent point to the built app in this repository.
+
+Click the **pencil icon** in the menu bar to see the listening port and review counts. **Open Review Folder** opens Finder. **Reveal Pairing File…** prepares the private file used to pair a tablet. **Stop and Disable at Login** stops the listener and turns off automatic startup. To enable it again, run `~/.local/bin/boox-bridge start`.
+
+## Install on BOOX and pair
+
+Install [BOOX-Review.apk](dist/BOOX-Review.apk) on a BOOX running Android 8 or newer. With USB debugging enabled and the Mac authorized you can run:
+
+```sh
+adb -d install -r dist/BOOX-Review.apk
+```
+
+Choose **Reveal Pairing File…** on the Mac and transfer the file privately to your tablet over USB. In BOOX Review tap **Pair Mac** and select it. Keep both devices on the same LAN for transfers. The Android app pins the Mac's certificate. If the Mac's LAN address changes, reveal and import a fresh pairing file.
+
+Existing users upgrading from the Python MVP keep their tablet installation, original pairing, inbox and returned files. Stop the old service before running the installer.
+
+## Review a file
+
+1. Use `$send-to-boox` or `/prompts:send-to-boox README.md` in Codex. The Mac stores the selected file and originating conversation ID.
+2. Tap **Refresh** in the BOOX inbox, open the file and write on the page. **Undo** removes the last stroke on the current page.
+3. Tap **Send to Codex**. The Mac checks the returned original, saves the markup and queues a message in the originating thread. A queue receipt confirms submission. The thread may process it later.
+
+Markdown, PNG, JPEG and WebP inputs are supported up to 20 MiB. Previously opened pages work offline. The Android outbox retries delivery when the Mac becomes reachable. BOOX app freezing can suspend background retries.
+
+## Repository
+
+| Location | Contents |
+| --- | --- |
+| [mac/](mac/) | Swift package using AppKit, Network.framework, Security, CryptoKit and SQLite, with a pinned ZIPFoundation dependency |
+| [android/](android/) | Native Android reader, pen layer, outbox, manifest and build script |
+| [codex/prompts/](codex/prompts/) | Slash command |
+| [codex/skills/](codex/skills/) | Skill instructions and composer metadata |
+| [scripts/](scripts/) | macOS build and user installation |
+| [dist/](dist/) | Sideloadable Android APK and locally built Mac application |
+
+## Development
+
+```sh
+./scripts/build-mac.sh
+swift test --package-path mac
+./android/build.sh
+```
+
+The Android script uses JDK 21 and the Android SDK. Set `ANDROID_HOME`, `ANDROID_BUILD_TOOLS` (directory), and `ANDROID_PLATFORM` (android.jar path) for an alternate installation. It builds a locally signed test APK at `dist/BOOX-Review.apk`. Reuse your private signing key to update an installed build. The CommonMark parser and its license are in [android/vendor/](android/vendor/).
+
+The service keeps its private token, certificate, SQLite database and review files under `~/Library/Application Support/BOOX Review`. The only files installed into Codex are the command and skill. No pairing credentials, Android signing keys or user reviews belong in Git.
