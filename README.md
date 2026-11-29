@@ -64,4 +64,4 @@ swift test --package-path mac
 
 The Android script uses JDK 21, the Gradle wrapper, Android SDK Platform 37 and Build Tools 36.0.0. Set `ANDROID_HOME` to your Android SDK directory. Set `ANDROID_BUILD_TOOLS` to select a different installed APK signer. Gradle downloads the BOOX Pen SDK from BOOX’s Maven repository on the first build. It builds a locally signed test APK at `dist/BOOX-Review.apk`. Reuse your private signing key to update an installed build. The CommonMark parser and its license are in [android/vendor/](android/vendor/).
 
-The service keeps its private token, certificate, SQLite database and review files under `~/Library/Application Support/BOOX Review`. The only files installed into Codex are the command and skill. No pairing credentials, Android signing keys or user reviews belong in Git.
+The service keeps its private token, certificate, SQLite database and review files under `~/Library/Application Support/BOOX Review`. The only files installed into Codex are the command and skill. Claude Code gets the plugin folder at `~/.claude/skills/send-to-boox`. No pairing credentials, Android signing keys or user reviews belong in Git.
