@@ -29,12 +29,14 @@ Existing users upgrading from the Python MVP keep their tablet installation, ori
 ## Review a file
 
 1. Use `$send-to-boox` or `/prompts:send-to-boox README.md` in Codex. The Mac stores the selected file and originating conversation ID.
-2. Tap **Refresh** in the BOOX inbox and open the file. Tap **Write with BOOX pen** to edit the current page in BOOX Gallery. Tap the save icon and confirm **Save** to return. In Review, **Undo** removes the last Gallery edit as a whole. You can also write directly in Review and undo those strokes individually.
+2. Tap **Refresh** in the BOOX inbox and open the file. Write directly on the page with the pen. **Undo** removes the last stroke on the current page. To turn pages, swipe a finger inward from the right edge for the next page or from the left edge for the previous one, or tap **‹** and **›**. On the first page, a left-edge swipe returns to the inbox.
 3. Tap **Send to Codex**. The Mac checks the returned original, saves the markup and queues a message in the originating thread. A queue receipt confirms submission. The thread may process it later.
 
-The native editor opens a working PNG of the selected page with its existing marks. Review imports the saved image onto that page and sends it with the original Markdown or screenshot. Each Gallery edit is stored as a flattened image. The button is available on Android 10 or later when BOOX Gallery can edit PNGs.
+On BOOX tablets the firmware draws the ink while you write. Review requests pencil input through the official Pen SDK, checks that the e-ink panel entered handwriting mode and keeps drawing inside the page bounds. The SDK reaches BOOX's hidden framework classes by reflection, which Android 11 and newer refuse, so Review lifts that check at startup with [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass). No adb setting is needed. Google Play rejects apps that use this library, so the APK is for sideloading. When firmware still declines handwriting mode, Android 10 and newer use a slower front-buffer preview. Completed strokes are saved on a background thread. [BOOX Pen SDK guide](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Onyx-Pen-SDK.md) · [Android low-latency drawing](https://developer.android.com/reference/androidx/graphics/lowlatency/LowLatencyCanvasView)
 
-When writing directly on BOOX tablets the reader requests pencil input through the official Pen SDK. It checks that the e-ink panel entered handwriting mode and keeps drawing inside the page bounds. When firmware declines that mode, Android 10 and newer use a front-buffer preview. Completed strokes are saved on a background thread. [BOOX Pen SDK guide](https://github.com/onyx-intl/OnyxAndroidDemo/blob/master/doc/Onyx-Pen-SDK.md) · [Android low-latency drawing](https://developer.android.com/reference/androidx/graphics/lowlatency/LowLatencyCanvasView)
+BOOX and Android gesture navigation claim side-edge swipes as Back. While a file is open, Review treats that Back as a page turn in the direction of the swipe. The Back button and other Back gestures still return to the inbox.
+
+Earlier versions could send a page to BOOX Gallery for editing. That button is gone now that direct writing is fast. Drafts that contain Gallery pages still open and send.
 
 Markdown, PNG, JPEG and WebP inputs are supported up to 20 MiB. Previously opened pages work offline. The Android outbox retries delivery when the Mac becomes reachable. BOOX app freezing can suspend background retries.
 

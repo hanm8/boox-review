@@ -24,6 +24,22 @@ final class Paper extends View {
     private int penId=-1;
     private Stroke active;
     Runnable changed;
+    java.util.function.IntConsumer turner;
+    private final Paint strokePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Rect pageRect=new Rect(0,0,W,H);
+    private final RectF pictureRect=new RectF();
+    private final java.util.List<Rect> edges=java.util.Arrays.asList(new Rect(),new Rect());
+    private int swipeId=-1, swipeDir;
+    private float swipeX, swipeY, edge, swipeMin;
+    private boolean resumePen;
+    private int stolenDir;
+    private long stolenAt;
+    /** 1 or -1 when a finger swipe from the right or left edge was just taken by the system back gesture. */
+    int takeEdgeSwipe() {
+        int dir = android.os.SystemClock.uptimeMillis() - stolenAt < 1000 ? stolenDir : 0;
+        stolenDir = 0;
+        return dir;
+    }
     private final PenPreview preview = new PenPreview(this);
     private final Rect pageBounds = new Rect();
     private Bitmap cached;
@@ -74,7 +90,27 @@ final class Paper extends View {
         cached = null;
         cachedCanvas = null;
         cachedPage = -1;
+        float density = getResources().getDisplayMetrics().density;
+        edge = 40 * density;
+        swipeMin = 56 * density;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            // Android only honours 200dp per edge, so keep the back gesture off the middle of each side.
+            int half = Math.round(100 * density), mid = h / 2;
+            edges.get(0).set(0, mid - half, Math.round(edge), mid + half);
+            edges.get(1).set(w - Math.round(edge), mid - half, w, mid + half);
+            setSystemGestureExclusionRects(edges);
+        }
         post(this::updatePen);
+    }
+    /** Redraws the page. BOOX keeps its own ink on the panel until raw drawing is paused. */
+    private void repaint() {
+        if (preview.pause()) resumePen = true;
+        invalidate();
+    }
+    void show(int target) {
+        cancelTouch();
+        page = target;
+        repaint();
     }
 
     Paper(Context ctx, java.io.File folder){super(ctx);reviewFolder=folder;setBackgroundColor(0xffecece9);setContentDescription("Review page. Write or draw directly on the page.");}
@@ -200,7 +236,7 @@ final class Paper extends View {
         java.util.Set<Integer> pages=new java.util.TreeSet<>();for(Stroke s:ink)pages.add(s.page);return pages;
     }
     boolean canUndo(){for(Stroke s:ink)if(s.page==page)return true;return false;}
-    void undo(){for(int i=ink.size()-1;i>=0;i--)if(ink.get(i).page==page){ink.remove(i);cachedPage=-1;changed.run();invalidate();return;}}
+    void undo(){for(int i=ink.size()-1;i>=0;i--)if(ink.get(i).page==page){ink.remove(i);cachedPage=-1;changed.run();repaint();return;}}
     private static void drawStroke(Canvas c,Stroke s,Paint paint){
         if(s==null || s.points.isEmpty())return;
         paint.setColor(0xff191919);paint.setStrokeWidth(4);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
@@ -217,7 +253,8 @@ final class Paper extends View {
             if (stroke.page != p || stroke.raster == null) continue;
             Bitmap raster = BitmapFactory.decodeFile(new java.io.File(reviewFolder,stroke.raster+".png").getPath());
             if (raster == null) throw new IllegalStateException("Could not read saved Gallery page.");
-            c.drawBitmap(raster,null,new Rect(0,0,W,H),null);
+            c.drawBitmap(raster,null,pageRect,null);
+            raster.recycle();
             first = i+1;
             break;
         }
@@ -228,11 +265,11 @@ final class Paper extends View {
                 c.clipRect(0,0,W-2*M,Math.min(CONTENT,end-start));c.translate(0,-start);text.draw(c);
             }else if(picture!=null){
                 c.clipRect(0,0,W-2*M,CONTENT);float y=-p*(float)CONTENT;
-                c.drawBitmap(picture,null,new RectF(0,y,W-2*M,y+picture.getHeight()*imageScale),null);
+                pictureRect.set(0,y,W-2*M,y+picture.getHeight()*imageScale);
+                c.drawBitmap(picture,null,pictureRect,null);
             }
             c.restore();
         }
-        Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         for (int i=first;i<ink.size();i++) if(ink.get(i).page==p) drawStroke(c,ink.get(i),strokePaint);
         c.restore();
     }
@@ -256,16 +293,7 @@ final class Paper extends View {
             drawStroke(canvas, active, paint);
             canvas.restore();
         }
-    }
-    Bitmap pageImage(int index) {
-        Bitmap bitmap = Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
-        drawPage(new Canvas(bitmap),index);
-        return bitmap;
-    }
-    void addGalleryPage(int page, String hash) {
-        ink.add(new Stroke(page,hash));
-        cachedPage = -1;
-        invalidate();
+        if (resumePen) { resumePen = false; post(preview::resume); }
     }
     void commit(Stroke stroke) {
         if (stroke.points.isEmpty()) return;
@@ -294,6 +322,26 @@ final class Paper extends View {
         if (!editable || preview.writing()) return true;
         int a=e.getActionMasked(), i=e.getActionIndex();
         boolean stylus = e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS;
+        // A finger that starts at the left or right edge turns the page instead of drawing.
+        if (swipeId != -1) {
+            if (a == MotionEvent.ACTION_CANCEL) {
+                // The system claimed the swipe as its back gesture. Back arrives next; see takeEdgeSwipe().
+                swipeId = -1;
+                stolenDir = swipeDir;
+                stolenAt = android.os.SystemClock.uptimeMillis();
+            }
+            else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) && e.getPointerId(i) == swipeId) {
+                float inward = (e.getX(i) - swipeX) * -swipeDir, across = Math.abs(e.getY(i) - swipeY);
+                swipeId = -1;
+                if (inward >= swipeMin && inward > 1.5f * across && turner != null) turner.accept(swipeDir);
+            }
+            return true;
+        }
+        if (a == MotionEvent.ACTION_DOWN && !stylus && penId == -1) {
+            float x = e.getX();
+            swipeDir = x <= edge ? -1 : x >= getWidth() - edge ? 1 : 0;
+            if (swipeDir != 0) { swipeId = e.getPointerId(0); swipeX = x; swipeY = e.getY(); return true; }
+        }
         // TouchHelper suppresses reposted pen events. Keep handling ordinary MotionEvents when
         // the firmware delivers them without a raw stroke, including injected and finger input.
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) {

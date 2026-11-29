@@ -53,6 +53,19 @@ final class PenPreview extends RawInputCallback {
         }
     }
 
+    /** Hands the panel back to the app so a redraw replaces the firmware's ink. Cheaper than close(). */
+    boolean pause() {
+        if (helper == null || !enabled) return false;
+        strokePage = -1;
+        try { helper.setRawDrawingEnabled(false); return true; }
+        catch (RuntimeException | LinkageError error) { Log.w("BooxInk", "Could not pause raw drawing", error); return false; }
+    }
+    void resume() {
+        if (helper == null || !enabled) return;
+        try { helper.setRawDrawingEnabled(true); }
+        catch (RuntimeException | LinkageError error) { Log.w("BooxInk", "Could not resume raw drawing", error); close(); }
+    }
+
     void close() {
         enabled = false;
         strokePage = -1;
