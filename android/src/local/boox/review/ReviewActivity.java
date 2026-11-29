@@ -16,7 +16,10 @@ import org.json.*;
 public final class ReviewActivity extends Activity{
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout root,bar;
-    private Button back,forward,undo,send;
+    private Button back,forward,undo,send,gallery;
+    private static final int EDIT_PAGE=2, PICK_MARKED_PAGE=3;
+    private android.net.Uri galleryResult;
+    private boolean resumed, awaitingGallery;
     private TextView title,counter,status;
     private Mac mac;
     private Paper paper;
@@ -75,7 +78,14 @@ public final class ReviewActivity extends Activity{
         Intent it=new Intent(Intent.ACTION_OPEN_DOCUMENT);it.setType("*/*");it.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(it,1);
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
-        super.onActivityResult(code,result,data);if(code!=1 || result!=RESULT_OK || data==null)return;
+        super.onActivityResult(code,result,data);
+        if (code==EDIT_PAGE || code==PICK_MARKED_PAGE) {
+            awaitingGallery=false;
+            galleryResult=result==RESULT_OK && data!=null ? data.getData() : null;
+            restoreGalleryEdit();
+            return;
+        }
+        if(code!=1 || result!=RESULT_OK || data==null)return;
         try{
             String cfg=str(Mac.read(getContentResolver().openInputStream(data.getData()),8192));
             mac=new Mac(new JSONObject(cfg));getPreferences(0).edit().putString("mac",cfg).commit();Outbox.schedule(this);items=new JSONArray();save("items","[]");inbox();refresh();
@@ -113,7 +123,7 @@ public final class ReviewActivity extends Activity{
         });
     }
     void reader(byte[] data,String ink,int page)throws Exception{
-        Paper view=new Paper(this);String name=current.getString("name").toLowerCase(java.util.Locale.ROOT);
+        Paper view=new Paper(this,folder);String name=current.getString("name").toLowerCase(java.util.Locale.ROOT);
         if(name.endsWith(".md")||name.endsWith(".markdown"))view.markdown(str(data));
         else{
             BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,opt);
@@ -128,7 +138,9 @@ public final class ReviewActivity extends Activity{
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER);root.addView(tools);
         back=button(tools,"‹",()->turn(-1));back.setContentDescription("Previous page");
         counter=label("",15);tools.addView(counter);forward=button(tools,"›",()->turn(1));forward.setContentDescription("Next page");
-        undo=button(tools,"Undo",()->paper.undo());send=button(tools,"Send to Codex",this::submit);
+        undo=button(tools,"Undo",()->paper.undo());
+        gallery=GalleryEdit.available(this)?button(tools,"Write with BOOX pen",this::startGalleryEdit):null;
+        send=button(tools,"Send to Codex",this::submit);
         File draft = new File(folder, "ink.json");
         String id = current.getString("id");
         view.changed = () -> {
@@ -143,12 +155,111 @@ public final class ReviewActivity extends Activity{
             send.setEnabled(view.hasInk());
         };
         busy=false;status.setText(getSharedPreferences("receipts",MODE_PRIVATE).getString(current.optString("id"),ink.equals("[]")?"Write or draw on the page.":"Saved marks restored."));controls();
+        restoreGalleryEdit();
     }
+
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        resumed = true;
+        restoreGalleryEdit();
+    }
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+    private void startGalleryEdit() {
+        if (busy || paper == null) return;
+        String id=current.optString("id");
+        try {
+            if (GalleryEdit.pending(this,id)!=null) { restoreGalleryEdit(); return; }
+        } catch (Exception e) { status.setText(e.getMessage()); return; }
+        int owner=generation, page=paper.page;
+        busy=true; controls(); paper.setEditable(false);
+        status.setText("Opening this page in BOOX Gallery…");
+        Bitmap base=paper.pageImage(page);
+        worker.execute(()->{
+            try {
+                GalleryEdit edit=GalleryEdit.create(this,base,page,id);
+                runOnUiThread(()->{
+                    if (owner!=generation || isDestroyed()) { edit.finish(this,id); return; }
+                    try {
+                        awaitingGallery=true;
+                        startActivityForResult(GalleryEdit.intent(edit.image),EDIT_PAGE);
+                    } catch (RuntimeException e) {
+                        edit.finish(this,id); awaitingGallery=false; galleryDone("Could not open Gallery. "+e.getMessage());
+                    }
+                });
+            } catch (Exception e) { runOnUiThread(()->{if(owner==generation) galleryDone(e.getMessage());}); }
+        });
+    }
+    private void galleryDone(String message) {
+        busy=false;
+        if (paper!=null) paper.setEditable(true);
+        status.setText(message); controls();
+    }
+    private void restoreGalleryEdit() {
+        if (!resumed || awaitingGallery || paper==null || current==null || isFinishing()) return;
+        String id=current.optString("id");
+        GalleryEdit edit;
+        try { edit=GalleryEdit.pending(this,id); }
+        catch (Exception e) { galleryDone(e.getMessage()); return; }
+        if (edit==null || importingGallery) return;
+        importingGallery=true;
+        int owner=generation;
+        busy=true; controls(); paper.setEditable(false);
+        android.net.Uri returned=galleryResult;
+        galleryResult=null;
+        File dir=folder;
+        Paper view=paper;
+        Bitmap base=view.pageImage(edit.page);
+        worker.execute(()->{
+            try {
+                Bitmap marked;
+                if(returned!=null && "content".equals(returned.getScheme()) && !returned.equals(edit.image)) {
+                    marked=GalleryEdit.read(this,returned);
+                } else marked=GalleryEdit.read(this,edit.image);
+                boolean changed=!marked.sameAs(base);
+                String hash=changed?GalleryEdit.store(dir,marked):null;
+                runOnUiThread(()->{
+                    if(owner!=generation || isDestroyed()) return;
+                    if (hash==null) {
+                        edit.finish(this,id); importingGallery=false; galleryDone("Back from Gallery. Page unchanged."); return;
+                    }
+                    java.util.ArrayList<Paper.Stroke> snapshot=view.snapshot();
+                    snapshot.add(new Paper.Stroke(edit.page,hash));
+                    Drafts.save(new File(dir,"ink.json"),snapshot,error->runOnUiThread(()->{
+                        importingGallery=false;
+                        if (error!=null) {
+                            if(owner==generation) galleryDone("Could not save Gallery draft. "+error.getMessage());
+                            return;
+                        }
+                        getSharedPreferences("receipts",MODE_PRIVATE).edit().remove(id).apply();
+                        edit.finish(this,id);
+                        if(owner==generation && !isDestroyed()) {
+                            view.addGalleryPage(edit.page,hash);
+                            galleryDone("BOOX pen marks saved on this page.");
+                        }
+                    }));
+                });
+            } catch (Exception e) { runOnUiThread(()->{
+                importingGallery=false;
+                if(owner!=generation || isDestroyed())return;
+                galleryDone("Could not import the Gallery image. "+e.getMessage());
+                new AlertDialog.Builder(this).setMessage("Select the saved Gallery page to recover your marks.")
+                    .setPositiveButton("Select image",(d,w)->{
+                        awaitingGallery=true;
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"),PICK_MARKED_PAGE);
+                    }).setNegativeButton("Later",null).setNeutralButton("Discard edit",(d,w)->edit.finish(this,id)).show();
+            }); }
+        });
+    }
+    private boolean importingGallery;
     void controls(){
         if(paper==null || send==null)return;
         counter.setText((paper.page+1)+" / "+paper.count);back.setEnabled(!busy && paper.page>0);
         forward.setEnabled(!busy && paper.page+1<paper.count);undo.setEnabled(!busy && paper.canUndo());
         send.setEnabled(!busy && paper.hasInk());
+        if(gallery!=null)gallery.setEnabled(!busy);
     }
     void turn(int delta){paper.setEditable(false);paper.page+=delta;paper.setEditable(true);paper.invalidate();controls();}
     static void entry(ZipOutputStream z,String name,byte[] data)throws IOException{

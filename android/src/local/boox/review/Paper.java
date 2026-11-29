@@ -31,6 +31,7 @@ final class Paper extends View {
     private int cachedPage = -1;
     private boolean editable = true;
     private FrontInk front;
+    private final java.io.File reviewFolder;
 
     View layeredView() {
         if (android.os.Build.VERSION.SDK_INT < 29 || !isHardwareAcceleratedContext()) return this;
@@ -76,7 +77,7 @@ final class Paper extends View {
         post(this::updatePen);
     }
 
-    Paper(Context ctx){super(ctx);setBackgroundColor(0xffecece9);setContentDescription("Review page. Write or draw directly on the page.");}
+    Paper(Context ctx, java.io.File folder){super(ctx);reviewFolder=folder;setBackgroundColor(0xffecece9);setContentDescription("Review page. Write or draw directly on the page.");}
     private static void newline(SpannableStringBuilder out,int n){
         if(out.length()==0)return;
         int have=0;
@@ -146,7 +147,9 @@ final class Paper extends View {
         final int page;
         final Path path=new Path();
         final ArrayList<PointF> points=new ArrayList<>();
-        Stroke(int p){page=p;}
+        final String raster;
+        Stroke(int p){this(p,null);}
+        Stroke(int p,String raster){page=p;this.raster=raster;}
         void point(float x,float y){
             // The draft format stores tenths of a page pixel. Commit the same geometry we restore.
             x = Math.round(x * 10) / 10f;
@@ -162,7 +165,15 @@ final class Paper extends View {
     void restore(String data)throws JSONException{
         JSONArray all=new JSONArray(data);ink.clear();
         for(int i=0;i<all.length();i++){
-            JSONObject obj=all.getJSONObject(i);Stroke s=new Stroke(obj.getInt("page"));
+            JSONObject obj=all.getJSONObject(i);
+            if (obj.has("raster")) {
+                String hash = obj.getString("raster");
+                if (!hash.matches("[a-f0-9]{64}") || !new java.io.File(reviewFolder,hash+".png").isFile())
+                    throw new JSONException("Saved Gallery page is missing.");
+                ink.add(new Stroke(obj.getInt("page"),hash));
+                continue;
+            }
+            Stroke s=new Stroke(obj.getInt("page"));
             JSONArray pts=obj.getJSONArray("points");
             for(int j=0;j<pts.length();j+=2)s.point((float)pts.getDouble(j),(float)pts.getDouble(j+1));
             ink.add(s);
@@ -175,6 +186,10 @@ final class Paper extends View {
     static String encode(ArrayList<Stroke> ink)throws JSONException{
         JSONArray all=new JSONArray();
         for(Stroke s:ink){
+            if (s.raster != null) {
+                all.put(new JSONObject().put("page",s.page).put("raster",s.raster));
+                continue;
+            }
             JSONArray pts=new JSONArray();
             for(PointF p:s.points){pts.put(Math.round(p.x*10)/10.0);pts.put(Math.round(p.y*10)/10.0);}
             all.put(new JSONObject().put("page",s.page).put("points",pts));
@@ -195,16 +210,30 @@ final class Paper extends View {
     }
     void drawPage(Canvas c,int p){
         c.save();c.clipRect(0,0,W,H);c.drawColor(Color.WHITE);
-        c.save();c.translate(M,M);
-        if(text!=null){
-            int start=starts.get(p), end=p+1<count?starts.get(p+1):text.getHeight();
-            c.clipRect(0,0,W-2*M,Math.min(CONTENT,end-start));c.translate(0,-start);text.draw(c);
-        }else if(picture!=null){
-            c.clipRect(0,0,W-2*M,CONTENT);float y=-p*(float)CONTENT;
-            c.drawBitmap(picture,null,new RectF(0,y,W-2*M,y+picture.getHeight()*imageScale),null);
+        // A Gallery save is a flattened snapshot of this page including all earlier ink.
+        int first = 0;
+        for (int i=ink.size()-1; i>=0; i--) {
+            Stroke stroke = ink.get(i);
+            if (stroke.page != p || stroke.raster == null) continue;
+            Bitmap raster = BitmapFactory.decodeFile(new java.io.File(reviewFolder,stroke.raster+".png").getPath());
+            if (raster == null) throw new IllegalStateException("Could not read saved Gallery page.");
+            c.drawBitmap(raster,null,new Rect(0,0,W,H),null);
+            first = i+1;
+            break;
+        }
+        if (first == 0) {
+            c.save();c.translate(M,M);
+            if(text!=null){
+                int start=starts.get(p), end=p+1<count?starts.get(p+1):text.getHeight();
+                c.clipRect(0,0,W-2*M,Math.min(CONTENT,end-start));c.translate(0,-start);text.draw(c);
+            }else if(picture!=null){
+                c.clipRect(0,0,W-2*M,CONTENT);float y=-p*(float)CONTENT;
+                c.drawBitmap(picture,null,new RectF(0,y,W-2*M,y+picture.getHeight()*imageScale),null);
+            }
+            c.restore();
         }
         Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        c.restore();for(Stroke s:ink)if(s.page==p)drawStroke(c,s,strokePaint);
+        for (int i=first;i<ink.size();i++) if(ink.get(i).page==p) drawStroke(c,ink.get(i),strokePaint);
         c.restore();
     }
     @Override protected void onDraw(Canvas canvas) {
@@ -227,6 +256,16 @@ final class Paper extends View {
             drawStroke(canvas, active, paint);
             canvas.restore();
         }
+    }
+    Bitmap pageImage(int index) {
+        Bitmap bitmap = Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
+        drawPage(new Canvas(bitmap),index);
+        return bitmap;
+    }
+    void addGalleryPage(int page, String hash) {
+        ink.add(new Stroke(page,hash));
+        cachedPage = -1;
+        invalidate();
     }
     void commit(Stroke stroke) {
         if (stroke.points.isEmpty()) return;
