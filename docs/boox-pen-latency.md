@@ -1,6 +1,10 @@
-# Why pen input lags or stops working in third-party BOOX apps, and how to fix it
+---
+layout: page
+title: Why pen input lags or stops working in third-party BOOX apps, and how to fix it
+description: ONYX Pen SDK raw drawing is slow or silent on Android 11+ BOOX tablets because of the hidden-API restriction. Symptoms, logcat lines, cause, and the fix with code.
+---
 
-If your Android app uses the ONYX Pen SDK (`onyxsdk-pen`, `TouchHelper`) and handwriting is slow, a step behind the stylus, or `RawInputCallback` never fires on a recent BOOX tablet, the cause is probably Android's hidden-API restriction. This page describes the symptoms, the cause and the fix used in BOOX Review.
+If your Android app uses the ONYX Pen SDK (`onyxsdk-pen`, `TouchHelper`) and handwriting is slow, a step behind the stylus, or `RawInputCallback` never fires on a recent BOOX tablet, the cause is probably Android's hidden-API restriction. This page describes the symptoms, the cause and the fix used in [BOOX Review](https://github.com/hanm8/boox-review).
 
 Verified on a BOOX Go 10.3 Lumi running Android 15 with firmware 4.2. Other models and firmware versions are reports from other developers, linked below.
 
@@ -60,13 +64,13 @@ helper.setRawDrawingEnabled(true);
 boolean granted = EpdController.getPenState() == EpdPenManager.PEN_DRAWING;
 ```
 
-If `granted` is false, fall back to your own ink rendering. BOOX Review falls back to Android's front-buffer `LowLatencyCanvasView`. The full sequence is in [PenPreview.java](../android/src/local/boox/review/PenPreview.java).
+If `granted` is false, fall back to your own ink rendering. BOOX Review falls back to Android's front-buffer `LowLatencyCanvasView`. The full sequence is in [PenPreview.java](https://github.com/hanm8/boox-review/blob/main/android/src/local/boox/review/PenPreview.java).
 
 ## Two things that bite afterwards
 
 **The firmware's ink sits above your view.** Redrawing your view does not remove strokes the firmware drew. To undo a stroke or change page, call `setRawDrawingEnabled(false)`, draw, then call `setRawDrawingEnabled(true)` after the frame. That is much cheaper than `closeRawDrawing()` followed by a new `TouchHelper`.
 
-**Side-edge swipes belong to the system.** BOOX's back gesture claims finger swipes that start in the outer strip of either side, and it ignores `setSystemGestureExclusionRects`. Your view receives `ACTION_DOWN` and then `ACTION_CANCEL`, followed by a Back event whose reported edge is not reliable (a right-edge swipe reported the left edge in our test). To use edge swipes for page turns, remember which side the cancelled touch started on and treat the Back that follows within a second as a page turn. See `takeEdgeSwipe()` in [Paper.java](../android/src/local/boox/review/Paper.java).
+**Side-edge swipes belong to the system.** BOOX's back gesture claims finger swipes that start in the outer strip of either side, and it ignores `setSystemGestureExclusionRects`. Your view receives `ACTION_DOWN` and then `ACTION_CANCEL`, followed by a Back event whose reported edge is not reliable (a right-edge swipe reported the left edge in our test). To use edge swipes for page turns, remember which side the cancelled touch started on and treat the Back that follows within a second as a page turn. See `takeEdgeSwipe()` in [Paper.java](https://github.com/hanm8/boox-review/blob/main/android/src/local/boox/review/Paper.java).
 
 ## Limits
 

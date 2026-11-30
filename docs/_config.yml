@@ -1,0 +1,11 @@
+title: BOOX Review
+description: Review what your AI agent wrote, by hand, on your BOOX e-ink tablet. Send a document or screen design from Claude Code or Codex, mark it up with the pen, and the agent gets your handwritten feedback in the same conversation.
+url: https://hanm8.github.io
+baseurl: /boox-review
+theme: minima
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+header_pages:
+  - review-ai-agent-output-on-boox.md
+  - boox-pen-latency.md
