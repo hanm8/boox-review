@@ -4,6 +4,21 @@ Review AI-written work by hand on an e-ink tablet. BOOX Review sends a Markdown 
 
 Circle what is wrong, cross out a sentence or write in the margin. The coding agent sees exactly what you marked and where. Writing uses the tablet's native low-latency ink, so it feels like BOOX Notes.
 
+## The problem
+
+Coding agents now write long plans, specs, READMEs and screen designs, and you have to review them. Doing that by typing has three problems:
+
+- **Pointing at things in words is slow and ambiguous.** "The second sentence of the third paragraph under Install" takes longer to type than to circle, and for a screenshot or UI mock-up there is often no good way to say where at all.
+- **Long documents are tiring to read on a monitor.** An e-ink tablet is better for reading, but notes made there stay there. Exporting an annotated PDF and attaching it by hand loses the link to the conversation that produced the document.
+- **Handwriting in third-party apps on BOOX is usually laggy.** Only BOOX's own apps get the firmware's instant ink by default, so annotating in anything else feels a step behind the pen. See [why pen input lags in third-party BOOX apps and how to fix it](docs/boox-pen-latency.md).
+
+## What BOOX Review does about it
+
+- **One command sends the file.** `/send-to-boox` in Claude Code or Codex puts the current Markdown file, screenshot or design in the tablet's inbox.
+- **You mark it up like paper.** Circle, underline, cross out and write in the margin with native low-latency ink. Strokes stay on a separate layer, so the original is never altered.
+- **Feedback returns to the conversation that asked.** One tap sends back the unchanged original and an image of each marked page, and the agent reads your handwriting in context.
+- **It works offline and on your own network.** Pages you have opened can be marked without a connection, returns wait on the tablet until the Mac is reachable, and nothing leaves your LAN.
+
 ## Install on the Mac
 
 Use a local checkout on macOS 13 or newer with Xcode Command Line Tools (Swift 5.9+) and a signed-in Codex CLI, Claude Code, or both. From the checkout run:
