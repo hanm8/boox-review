@@ -66,7 +66,7 @@ If `granted` is false, fall back to your own ink rendering. BOOX Review falls ba
 
 **The firmware's ink sits above your view.** Redrawing your view does not remove strokes the firmware drew. To undo a stroke or change page, call `setRawDrawingEnabled(false)`, draw, then call `setRawDrawingEnabled(true)` after the frame. That is much cheaper than `closeRawDrawing()` followed by a new `TouchHelper`.
 
-**Side-edge swipes belong to the system.** BOOX's back gesture claims finger swipes that start in the outer strip of either side, and it ignores `setSystemGestureExclusionRects`. Your view receives `ACTION_DOWN` and then `ACTION_CANCEL`, followed by a Back event that always reports the left edge. To use edge swipes for page turns, remember which side the cancelled touch started on and treat the Back that follows within a second as a page turn. See `takeEdgeSwipe()` in [Paper.java](../android/src/local/boox/review/Paper.java).
+**Side-edge swipes belong to the system.** BOOX's back gesture claims finger swipes that start in the outer strip of either side, and it ignores `setSystemGestureExclusionRects`. Your view receives `ACTION_DOWN` and then `ACTION_CANCEL`, followed by a Back event whose reported edge is not reliable (a right-edge swipe reported the left edge in our test). To use edge swipes for page turns, remember which side the cancelled touch started on and treat the Back that follows within a second as a page turn. See `takeEdgeSwipe()` in [Paper.java](../android/src/local/boox/review/Paper.java).
 
 ## Limits
 

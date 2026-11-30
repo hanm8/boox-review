@@ -17,7 +17,7 @@ Coding agents now write long plans, specs, READMEs and screen designs, and you h
 - **One command sends the file.** `/send-to-boox` in Claude Code or Codex puts the current Markdown file, screenshot or design in the tablet's inbox.
 - **You mark it up like paper.** Circle, underline, cross out and write in the margin with native low-latency ink. Strokes stay on a separate layer, so the original is never altered.
 - **Feedback returns to the conversation that asked.** One tap sends back the unchanged original and an image of each marked page, and the agent reads your handwriting in context.
-- **It works offline and on your own network.** Pages you have opened can be marked without a connection, returns wait on the tablet until the Mac is reachable, and nothing leaves your LAN.
+- **It works offline and on your own network.** Pages you have opened can be marked without a connection, returns wait on the tablet until the Mac is reachable, and files travel between the Mac and tablet only over your LAN.
 
 ## Install on the Mac
 
