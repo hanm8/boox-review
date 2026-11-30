@@ -1,6 +1,6 @@
 # BOOX Review
 
-Review AI-written work by hand on an e-ink tablet. BOOX Review sends a Markdown file, screenshot or screen design from a Claude Code or Codex conversation to an ONYX BOOX tablet. You annotate it with the stylus, and your handwritten feedback returns to the same conversation: the unchanged original plus an image of each marked page.
+**Review what your AI agent wrote, by hand, on your BOOX.** Send a long document or screen design from Claude Code or Codex to your ONYX BOOX e-ink tablet, mark it up with the pen, and the agent gets your handwritten feedback in the same conversation: the unchanged original plus an image of each marked page.
 
 Circle what is wrong, cross out a sentence or write in the margin. The coding agent sees exactly what you marked and where. Writing uses the tablet's native low-latency ink, so it feels like BOOX Notes.
 
